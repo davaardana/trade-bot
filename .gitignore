@@ -1,0 +1,22 @@
+# Python & virtual environment
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# macOS & runtime state
+.DS_Store
+mt5_bot_state.json
+logs/usd_exposure_state.json
+*.pkl.bak
+
+# External cloned reference repositories (have their own .git)
+Lean/
+nautilus_trader/
+vectorbt/
+FinRL/
+ta-lib-python/
+qlib/
+backtrader/
+backtesting.py/
+open-mt5-gateway/

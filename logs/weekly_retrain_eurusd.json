@@ -1,0 +1,25 @@
+{
+  "timestamp_utc": "2026-12-20T09:44:59.115167+00:00",
+  "symbol": "EURUSD",
+  "bars": 8357,
+  "features": 90,
+  "challenger": {
+    "long_ic": 0.01614959335406805,
+    "short_ic": 0.006997998838262099,
+    "long_score": 18.944949998897,
+    "short_score": 6.653226889613658,
+    "oos_n": 389,
+    "oos_win_pct": 33.41902313624679,
+    "oos_avg_r": -0.647962163676875,
+    "oos_pf": 0.39778620181588864,
+    "oos_t": -9.099934817522977
+  },
+  "champion": {
+    "long_ic": 0.29693976905981695,
+    "short_ic": 0.2617303224014513,
+    "long_score": 27.473481500437362,
+    "short_score": 18.545408804916935
+  },
+  "promoted": false,
+  "model_path": "models/eurusd_utc_m10_fx_dual.pkl"
+}
