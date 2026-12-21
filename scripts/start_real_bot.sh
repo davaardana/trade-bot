@@ -12,7 +12,7 @@ PYTHONPATH=/Users/apple/Desktop/bot-trading exec /Users/apple/Desktop/bot-tradin
   --htf-rule 1h,4h \
   --model-path /Users/apple/Desktop/bot-trading/models/eurusd_utc_m10_fx_dual.pkl \
   --signal-mode auto \
-  --min-conf 0.41 \
+  --min-conf 0.35 \
   --min-expected-r 0.0 \
   --daily-loss-pct 0.05 \
   --session-start-utc 7 \
