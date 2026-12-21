@@ -78,8 +78,8 @@ def _extract_status(lines: list[str]) -> dict[str, str]:
                 st["last_log_ts"] = ts.strftime("%Y-%m-%d %H:%M:%S")
                 age_s = (datetime.now() - ts).total_seconds()
                 st["bot_state"] = (
-                    f"{GREEN}AKTIF{RESET} (update {age_s:.0f}s lalu)"
-                    if age_s <= 120
+                    f"{GREEN}AKTIF{RESET} (menunggu candle berikutnya, update {age_s/60:.1f}m lalu)"
+                    if age_s <= 720
                     else f"{YELLOW}DIAM / TERHENTI{RESET} (terakhir {age_s/60:.1f}m lalu)"
                 )
         if st["last_candle"] == "-" and "[CANDLE]" in ln:
