@@ -418,8 +418,17 @@ class MT5BotRunner:
             for k in sorted(self._hist)[:extra]:
                 del self._hist[k]
 
+    def _source_tf(self) -> tuple[str, int]:
+        """Return (native_mt5_tf, pull_count) for refresh; aggregates non-standard TFs like M3/M10."""
+        tf = self.cfg.timeframe_label.upper()
+        if tf in {"M2", "M3", "M4"}:
+            return "M1", 12
+        if tf in {"M10", "M20"}:
+            return "M5", 8
+        return self.cfg.timeframe_label, 4
+
     def _uses_m1_aggregation(self) -> bool:
-        return self.cfg.timeframe_label.upper() in {"M2", "M3", "M4"}
+        return self.cfg.timeframe_label.upper() in {"M2", "M3", "M4", "M10", "M20"}
 
     def _aggregate_m1_rates(self, rates: list[dict]) -> list[dict]:
         """Aggregate native MT5 M1 bars into closed sub-5m (e.g. M3) OHLCV bars."""
@@ -451,9 +460,10 @@ class MT5BotRunner:
         if client is None:
             return 0
         self._server_offset_s = self._detect_server_offset_s(client)
-        src_tf = "M1" if self._uses_m1_aggregation() else self.cfg.timeframe_label
+        src_tf, _ = self._source_tf()
+        agg_count = count * (2 if src_tf == "M5" and self._uses_m1_aggregation() else 1)
         rates = None
-        for n in (count, 800, 400, 200):
+        for n in (agg_count, min(agg_count, 1000), 800, 400, 200):
             try:
                 rates = client.get_rates(self.cfg.symbol, timeframe=src_tf, count=n)
                 break
@@ -473,7 +483,7 @@ class MT5BotRunner:
             self.cfg.symbol,
             self.cfg.timeframe_label,
             self._server_offset_s // 3600,
-            ", agregasi dari M1" if self._uses_m1_aggregation() else "",
+            ", agregasi dari " + src_tf if self._uses_m1_aggregation() else "",
         )
         return loaded
 
@@ -482,8 +492,7 @@ class MT5BotRunner:
         client = self._history_client()
         if client is None:
             return None
-        src_tf = "M1" if self._uses_m1_aggregation() else self.cfg.timeframe_label
-        pull_n = 12 if self._uses_m1_aggregation() else 4
+        src_tf, pull_n = self._source_tf()
         try:
             rates = client.get_rates(self.cfg.symbol, timeframe=src_tf, count=pull_n)
         except Exception as exc:
