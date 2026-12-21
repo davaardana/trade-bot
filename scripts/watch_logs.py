@@ -106,7 +106,7 @@ def _render_ui(log_path: Path, tca_path: Path, tail_n: int, interval: float) -> 
     buf = ["\033[2J\033[H"]
     buf.append(f"{BOLD}{CYAN}╔══════════════════════════════════════════════════════════════════════════════╗{RESET}")
     buf.append(
-        f"{BOLD}{CYAN}║{RESET} {BOLD}MT5 BOT TRADING — LIVE CLI UI{RESET}  |  Waktu: {now_str}  |  Refresh: {interval:.0f}s {BOLD}{CYAN}║{RESET}"
+        f"{BOLD}{CYAN}║{RESET} {BOLD}MT5 BOT TRADING — LIVE CLI UI{RESET}  |  {now_str}  |  Update: Saat Log Baru {BOLD}{CYAN}║{RESET}"
     )
     buf.append(f"{BOLD}{CYAN}╚══════════════════════════════════════════════════════════════════════════════╝{RESET}")
     buf.append(f"  {BOLD}Status Bot :{RESET} {st['bot_state']}   {DIM}({log_path}){RESET}")
@@ -124,27 +124,40 @@ def _render_ui(log_path: Path, tca_path: Path, tail_n: int, interval: float) -> 
     else:
         for ln in lines[-tail_n:]:
             buf.append(f"  {_colorize(ln)}")
-    buf.append(f"{DIM}{'─' * 80}  [Ctrl+C untuk keluar]{RESET}")
+    buf.append(f"{DIM}{'─' * 80}  [Update otomatis saat log baru | Ctrl+C keluar]{RESET}")
     print("\n".join(buf), flush=True)
 
 
+def _file_sig(p: Path) -> tuple[int, int]:
+    try:
+        st = p.stat()
+        return st.st_mtime_ns, st.st_size
+    except FileNotFoundError:
+        return (0, 0)
+
+
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Monitor MT5 bot logs (CLI UI every 2s or plain tail)")
+    ap = argparse.ArgumentParser(description="Monitor MT5 bot logs (event-driven CLI UI or plain tail)")
     ap.add_argument("--log-file", default="/Users/apple/Desktop/bot-trading/logs/mt5_live.log")
     ap.add_argument("--tca-file", default="/Users/apple/Desktop/bot-trading/logs/tca_trades.csv")
     ap.add_argument("--minutes", type=int, default=60, help="Show logs from the last N minutes (plain mode)")
     ap.add_argument("--follow", action="store_true", help="Keep streaming new log lines live")
-    ap.add_argument("--ui", action="store_true", help="Render refreshing CLI UI dashboard")
-    ap.add_argument("--interval", type=float, default=2.0, help="UI refresh interval in seconds (default: 2.0)")
+    ap.add_argument("--ui", action="store_true", help="Render CLI UI dashboard (updates only when new log arrives)")
+    ap.add_argument("--interval", type=float, default=1.0, help="File-check poll interval in seconds (default: 1.0)")
     ap.add_argument("--tail", type=int, default=16, help="Number of recent log lines shown in --ui mode")
     args = ap.parse_args()
 
     p = Path(args.log_file)
+    tca_p = Path(args.tca_file)
     if args.ui:
+        last_sig: tuple[tuple[int, int], tuple[int, int]] | None = None
         try:
             while True:
-                _render_ui(p, Path(args.tca_file), args.tail, args.interval)
-                time.sleep(max(0.5, args.interval))
+                sig = (_file_sig(p), _file_sig(tca_p))
+                if sig != last_sig:
+                    _render_ui(p, tca_p, args.tail, args.interval)
+                    last_sig = sig
+                time.sleep(max(0.25, args.interval))
         except KeyboardInterrupt:
             print("\nKeluar dari CLI UI.")
         return
