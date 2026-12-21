@@ -24,6 +24,7 @@ PYTHONPATH=/Users/apple/Desktop/bot-trading exec /Users/apple/Desktop/bot-tradin
   --max-hold-bars 12 \
   --warmup-bars 1000 \
   --max-spread 1.5 \
+  --per-trade-tp-usd 0.30 \
   --keep-awake \
   --auto-reconnect \
   --log-file /Users/apple/Desktop/bot-trading/logs/mt5_live.log
