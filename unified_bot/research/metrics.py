@@ -154,3 +154,48 @@ def compute_metrics(
             "Kelly Criterion [%]": kelly_pct,
         }
     )
+
+
+def deflated_sharpe_ratio(returns: Sequence[float] | np.ndarray, n_trials: int = 10) -> float:
+    """Bailey & López de Prado (2014) Deflated Sharpe Ratio probability [0, 1].
+
+    Penalizes observed Sharpe ratio for non-normality (skew/kurtosis), sample length,
+    and multiple-testing bias (``n_trials``). Values >= 0.95 indicate statistically
+    robust edge after selection bias adjustment.
+    """
+    from math import erf, log, sqrt
+
+    r = np.asarray(returns, dtype=np.float64)
+    r = r[np.isfinite(r)]
+    n = len(r)
+    if n < 5:
+        return 0.0
+    sd = float(np.std(r, ddof=1))
+    if sd <= 1e-12:
+        return 0.0
+    sr = float(np.mean(r)) / sd
+    z = (r - np.mean(r)) / sd
+    skew = float(np.mean(z**3))
+    kurt = float(np.mean(z**4))
+
+    def _norm_cdf(x: float) -> float:
+        return 0.5 * (1.0 + erf(x / sqrt(2.0)))
+
+    def _norm_ppf(p: float) -> float:
+        # Beasley-Springer-Moro approximation (sufficient for E[max SR] threshold)
+        from statistics import NormalDist
+
+        return NormalDist().inv_cdf(min(max(p, 1e-6), 1.0 - 1e-6))
+
+    nt = max(1, int(n_trials))
+    if nt == 1:
+        sr0 = 0.0
+    else:
+        euler_gamma = 0.5772156649
+        z1 = _norm_ppf(1.0 - 1.0 / nt)
+        z2 = _norm_ppf(1.0 - 1.0 / (nt * np.e))
+        sr0 = sqrt(1.0 / max(1, n - 1)) * ((1.0 - euler_gamma) * z1 + euler_gamma * z2)
+
+    denom_sq = max(1e-6, 1.0 - skew * sr + ((kurt - 1.0) / 4.0) * (sr**2))
+    stat = (sr - sr0) * sqrt(n - 1) / sqrt(denom_sq)
+    return float(_norm_cdf(stat))

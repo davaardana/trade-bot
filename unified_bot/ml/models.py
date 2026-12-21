@@ -817,11 +817,19 @@ class DualSideEnsembleModel:
             self.er_long_model = ExpectedRModel().fit(X[self.long_cols], r_long, sample_weight=sample_weight)
             self.er_short_model = ExpectedRModel().fit(X[self.short_cols], r_short, sample_weight=sample_weight)
         if oof_probs_long is not None:
-            self.long_cal.fit(oof_probs_long, np.asarray(label_long))
-            self.conformal_long.fit(self.long_cal.transform(oof_probs_long), np.asarray(label_long))
+            ol = np.asarray(oof_probs_long, dtype=np.float64)
+            yl = np.asarray(label_long)
+            self.long_cal.fit(ol, yl)
+            vl = np.isfinite(ol) & np.isfinite(yl)
+            if vl.any():
+                self.conformal_long.fit(self.long_cal.transform(ol[vl]), yl[vl])
         if oof_probs_short is not None:
-            self.short_cal.fit(oof_probs_short, np.asarray(label_short))
-            self.conformal_short.fit(self.short_cal.transform(oof_probs_short), np.asarray(label_short))
+            os_ = np.asarray(oof_probs_short, dtype=np.float64)
+            ys = np.asarray(label_short)
+            self.short_cal.fit(os_, ys)
+            vs = np.isfinite(os_) & np.isfinite(ys)
+            if vs.any():
+                self.conformal_short.fit(self.short_cal.transform(os_[vs]), ys[vs])
         if optimal_long_thr is not None:
             self.optimal_long_thr = float(optimal_long_thr)
         if optimal_short_thr is not None:

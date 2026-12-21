@@ -343,7 +343,7 @@ def test_mt5_runner_profit_target_auto_stop() -> None:
     runner = MT5BotRunner(
         fake,
         fake,
-        config=MT5BotConfig(symbol="EURUSD", profit_target_usd=0.13, poll_interval_s=0.01),
+        config=MT5BotConfig(symbol="EURUSD", profit_target_usd=0.13, poll_interval_s=0.01, tca_log_path=None, max_usd_exposure=None),
     )
     runner._active_ticket_stops["1001"] = (OrderSide.BUY, 1.0850, 1.0800, 1.0950, 0.0050)
     asyncio.run(runner.start(lambda b, t, r: 0, max_cycles=5, warmup_bars=0))
@@ -398,7 +398,7 @@ def _history_runner(rates_fn):
             return Ok([])
 
     fake = FakeClient()
-    cfg = MT5BotConfig(symbol="EURUSD", timeframe_seconds=900, timeframe_label="M15", poll_interval_s=0.01, fixed_lot=0.01)
+    cfg = MT5BotConfig(symbol="EURUSD", timeframe_seconds=900, timeframe_label="M15", poll_interval_s=0.01, fixed_lot=0.01, tca_log_path=None, max_usd_exposure=None)
     return fake, MT5BotRunner(fake, fake, config=cfg)
 
 
@@ -439,7 +439,7 @@ def test_mt5_runner_fixed_lot_and_usd_risk_cap() -> None:
 
     fake, _ = _history_runner(lambda tf, n: [])
     for cap, expect_order in ((0.50, False), (5.00, True)):
-        cfg = MT5BotConfig(symbol="EURUSD", timeframe_seconds=900, timeframe_label="M15", fixed_lot=0.01, max_risk_usd=cap, poll_interval_s=0.01)
+        cfg = MT5BotConfig(symbol="EURUSD", timeframe_seconds=900, timeframe_label="M15", fixed_lot=0.01, max_risk_usd=cap, poll_interval_s=0.01, tca_log_path=None, max_usd_exposure=None)
         runner = MT5BotRunner(fake, fake, config=cfg)
         for i in range(30):  # ATR ~ 0.0010 -> SL = 1 ATR -> ~$1.00 at 0.01 lot
             runner.atr_stream.update(1.0010 + i * 1e-6, 1.0000 + i * 1e-6, 1.0005 + i * 1e-6)
@@ -586,7 +586,7 @@ def test_mt5_runner_per_trade_tp_usd_keeps_running() -> None:
     from unified_bot.core import AccountState, Tick
 
     fake, _ = _history_runner(lambda tf, n: [])
-    cfg = MT5BotConfig(symbol="EURUSD", per_trade_tp_usd=0.10, poll_interval_s=0.01)
+    cfg = MT5BotConfig(symbol="EURUSD", per_trade_tp_usd=0.10, poll_interval_s=0.01, tca_log_path=None, max_usd_exposure=None)
     runner = MT5BotRunner(fake, fake, config=cfg)
     runner.engine.cache.update_account(AccountState(cash=9.35, initial_cash=9.35, equity=9.46))
     runner.engine.cache.position("EURUSD").size = 0.01
@@ -607,7 +607,7 @@ def test_mt5_runner_m3_aggregated_from_m1() -> None:
         for i in range(7)
     ]
     fake, _ = _history_runner(lambda tf, n: m1)
-    cfg = MT5BotConfig(symbol="EURUSD", timeframe_seconds=180, timeframe_label="M3", server_utc_offset_hours=0)
+    cfg = MT5BotConfig(symbol="EURUSD", timeframe_seconds=180, timeframe_label="M3", server_utc_offset_hours=0, tca_log_path=None, max_usd_exposure=None)
     runner = MT5BotRunner(fake, fake, config=cfg)
     assert runner.warmup_history(100) == 2
     df = runner.history_frame()
@@ -742,3 +742,42 @@ def test_modern_monitoring_tca_kelly_exposure_and_macro_news(tmp_path: Path) -> 
     cal.add_major_macro_blackouts(2026, 12)
     fomc_blk, _ = cal.is_blackout(int(pd.Timestamp("2026-12-09 19:05:00", tz="UTC").timestamp() * 1e9))
     assert fomc_blk
+
+
+def test_uniqueness_embargo_dsr_and_volume_bars() -> None:
+    import numpy as np
+    import pandas as pd
+
+    from unified_bot.data.alpha import build_volume_bars
+    from unified_bot.ml.labeling import PurgedWalkForwardCV, compute_sample_uniqueness_weights
+    from unified_bot.research.metrics import deflated_sharpe_ratio
+
+    w = compute_sample_uniqueness_weights(100, horizon_bars=12, half_life_frac=0.45)
+    assert len(w) == 100 and np.isclose(w.mean(), 1.0, atol=1e-6) and np.all(w > 0)
+
+    cv = PurgedWalkForwardCV(n_splits=4, purge_bars=10, embargo_bars=5, min_train_bars=40)
+    splits = list(cv.split(200))
+    assert len(splits) == 4
+    for tr, te in splits:
+        assert te[0] - tr[-1] >= 16  # gap >= purge(10) + embargo(5)
+
+    good_r = np.array([0.8, 1.2, 0.5, 1.5, 0.9, 1.1, 0.7, 1.3, 0.6, 1.0] * 5)
+    bad_r = np.array([-0.8, -0.5, 0.1, -0.9, -0.4] * 10)
+    assert deflated_sharpe_ratio(good_r, n_trials=5) > 0.95
+    assert deflated_sharpe_ratio(bad_r, n_trials=5) < 0.05
+
+    idx = pd.date_range("2026-01-01", periods=100, freq="10min")
+    df = pd.DataFrame(
+        {
+            "Open": np.linspace(1.07, 1.08, 100),
+            "High": np.linspace(1.071, 1.081, 100),
+            "Low": np.linspace(1.069, 1.079, 100),
+            "Close": np.linspace(1.0705, 1.0805, 100),
+            "Volume": np.full(100, 10.0),
+        },
+        index=idx,
+    )
+    vbars = build_volume_bars(df, bar_volume=50.0)
+    assert len(vbars) == 20
+    assert list(vbars.columns) == ["Open", "High", "Low", "Close", "Volume"]
+    assert np.all(vbars["Volume"] >= 50.0)

@@ -1,3 +1,1 @@
 timestamp_utc,ticket,symbol,side,lot,signal_price,fill_price,slippage_pips,spread_pips,exit_price,expected_r,realized_r,pnl_usd,regime,psi_max,exit_reason
-2026-12-20T09:45:10.564595+00:00,T1,EURUSD,BUY,0.0100,1.070000,1.070000,0.000,0.000,1.071000,0.0000,0.2000,1.0000,unknown,0.0000,per_trade_tp_usd
-2026-12-20T09:45:22.087578+00:00,T1,EURUSD,BUY,0.0100,1.070000,1.070000,0.000,0.000,1.071000,0.0000,0.2000,1.0000,unknown,0.0000,per_trade_tp_usd

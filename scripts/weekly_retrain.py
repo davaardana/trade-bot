@@ -30,10 +30,11 @@ from unified_bot.ml import (
     EnsembleAlphaModel,
     PurgedWalkForwardCV,
     TripleBarrierConfig,
-    compute_time_decay_weights,
     label_dual_side,
     optimize_confidence_threshold,
 )
+from unified_bot.ml.labeling import compute_sample_uniqueness_weights
+from unified_bot.research.metrics import deflated_sharpe_ratio
 
 
 def run_champion_challenger(
@@ -72,10 +73,10 @@ def run_champion_challenger(
     r_short = to_r(labels["return_short"].to_numpy(), df["Close"].to_numpy(), atr_v, sl_atr, cost_pct)
     r_long[-horizon:] = np.nan
     r_short[-horizon:] = np.nan
-    sw = compute_time_decay_weights(len(df), half_life_frac=0.45)
+    sw = compute_sample_uniqueness_weights(len(df), horizon_bars=horizon, half_life_frac=0.45)
 
     min_tr = min(max(300, len(df) // 3), max(200, len(df) // 2))
-    cv = PurgedWalkForwardCV(n_splits=5, purge_bars=horizon, min_train_bars=min_tr)
+    cv = PurgedWalkForwardCV(n_splits=5, purge_bars=horizon, embargo_bars=horizon, min_train_bars=min_tr)
     oof_l = pd.Series(index=df.index, dtype=float)
     oof_s = pd.Series(index=df.index, dtype=float)
     for tr, te in cv.split(len(df)):
@@ -96,6 +97,7 @@ def run_champion_challenger(
     mask = oof_l.notna().to_numpy() & oof_s.notna().to_numpy() & in_sess
     sim_r = simulate(oof_l.to_numpy()[mask], oof_s.to_numpy()[mask], r_long[mask], r_short[mask], thr=thr, lockout=horizon)
     oos_sim = summarize(sim_r)
+    dsr = deflated_sharpe_ratio(sim_r, n_trials=8)
 
     challenger_stats = {
         "long_ic": float(ic_l["IC"]),
@@ -107,6 +109,7 @@ def run_champion_challenger(
         "oos_avg_r": float(oos_sim["avgR"]) if np.isfinite(oos_sim["avgR"]) else 0.0,
         "oos_pf": float(oos_sim["PF"]) if np.isfinite(oos_sim["PF"]) else 0.0,
         "oos_t": float(oos_sim["t"]) if np.isfinite(oos_sim["t"]) else 0.0,
+        "oos_dsr": float(dsr),
     }
 
     champion_stats: dict = {}
@@ -128,7 +131,7 @@ def run_champion_challenger(
     promoted = bool(force or (passes_floor and beats_champ))
 
     if promoted:
-        challenger = DualSideEnsembleModel(top_k_features=36).fit(
+        challenger = DualSideEnsembleModel(top_k_features=16).fit(
             feats,
             labels["label_long"],
             labels["label_short"],

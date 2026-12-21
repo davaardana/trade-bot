@@ -333,3 +333,49 @@ def add_cross_asset_features(
         # Cross-pair dispersion (mean absolute z-score divergence across refs)
         out["X_USD_DISPERSION12"] = pd.concat(usd_parts, axis=1).std(axis=1).fillna(0.0)
     return out.replace([np.inf, -np.inf], np.nan)
+
+
+def build_volume_bars(
+    df: pd.DataFrame,
+    bar_volume: float | None = None,
+    *,
+    target_bars: int | None = None,
+) -> pd.DataFrame:
+    """Aggregate time-based OHLCV bars into information-driven Volume/Tick Bars.
+
+    Normalizes market activity across quiet Asian hours and active London/NY overlaps.
+    """
+    o = (df["Open"] if "Open" in df.columns else df["open"]).to_numpy(dtype=np.float64)
+    h = (df["High"] if "High" in df.columns else df["high"]).to_numpy(dtype=np.float64)
+    l = (df["Low"] if "Low" in df.columns else df["low"]).to_numpy(dtype=np.float64)
+    c = (df["Close"] if "Close" in df.columns else df["close"]).to_numpy(dtype=np.float64)
+    v = (
+        (df["Volume"] if "Volume" in df.columns else df["volume"]).to_numpy(dtype=np.float64)
+        if ("Volume" in df.columns or "volume" in df.columns)
+        else np.ones(len(df), dtype=np.float64)
+    )
+    v = np.where(np.isfinite(v) & (v > 0), v, 1.0)
+    if bar_volume is None:
+        tb = target_bars or max(1, len(df) // 2)
+        bar_volume = max(1.0, float(np.sum(v)) / tb)
+
+    rows = []
+    idx = []
+    acc_v = 0.0
+    b_o = b_h = b_l = b_c = 0.0
+    in_bar = False
+    for i in range(len(df)):
+        if not in_bar:
+            b_o, b_h, b_l, b_c = o[i], h[i], l[i], c[i]
+            acc_v = v[i]
+            in_bar = True
+        else:
+            b_h = max(b_h, h[i])
+            b_l = min(b_l, l[i])
+            b_c = c[i]
+            acc_v += v[i]
+        if acc_v >= bar_volume:
+            rows.append((b_o, b_h, b_l, b_c, acc_v))
+            idx.append(df.index[i])
+            in_bar = False
+    return pd.DataFrame(rows, columns=["Open", "High", "Low", "Close", "Volume"], index=pd.Index(idx, name=df.index.name))

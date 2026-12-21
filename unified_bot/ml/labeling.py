@@ -93,23 +93,31 @@ class TripleBarrierLabeler:
 
 
 class PurgedWalkForwardCV:
-    """Walk-forward CV with a purge/embargo gap to prevent overlapping-label leakage."""
+    """Walk-forward CV with purge + embargo gap to prevent overlapping-label and autocorrelation leakage."""
 
-    def __init__(self, n_splits: int = 5, purge_bars: int = 12, min_train_bars: int = 100) -> None:
+    def __init__(
+        self,
+        n_splits: int = 5,
+        purge_bars: int = 12,
+        min_train_bars: int = 100,
+        embargo_bars: int = 0,
+    ) -> None:
         if n_splits < 2:
             raise ValueError("n_splits must be >= 2")
         self.n_splits = n_splits
         self.purge_bars = purge_bars
+        self.embargo_bars = max(0, int(embargo_bars))
         self.min_train_bars = min_train_bars
 
     def split(self, n_samples: int) -> Iterator[tuple[np.ndarray, np.ndarray]]:
-        usable = n_samples - self.min_train_bars - self.purge_bars
+        gap = self.purge_bars + self.embargo_bars
+        usable = n_samples - self.min_train_bars - gap
         if usable < self.n_splits:
             raise ValueError("Not enough samples for PurgedWalkForwardCV")
         fold_size = usable // self.n_splits
         for k in range(self.n_splits):
             train_end = self.min_train_bars + k * fold_size
-            test_start = train_end + self.purge_bars
+            test_start = train_end + gap
             test_end = min(n_samples, test_start + fold_size) if k < self.n_splits - 1 else n_samples
             if test_start >= test_end:
                 continue
@@ -173,6 +181,40 @@ def compute_time_decay_weights(n_samples: int, half_life_frac: float = 0.35, min
     age = np.arange(n_samples - 1, -1, -1, dtype=np.float64)
     w = np.exp(-np.log(2.0) * age / half_life)
     w = np.maximum(w, min_weight)
+    return w / max(float(np.mean(w)), 1e-12)
+
+
+def compute_sample_uniqueness_weights(
+    n_samples: int,
+    horizon_bars: int = 12,
+    *,
+    half_life_frac: float | None = 0.45,
+    min_weight: float = 0.20,
+) -> np.ndarray:
+    """López de Prado average uniqueness weighting combined with optional time-decay.
+
+    Downweights overlapping triple-barrier labels (and boundary effects) so correlated
+    adjacent bars are not double-counted during model training.
+    """
+    if n_samples <= 0:
+        return np.ones(0, dtype=np.float64)
+    h = max(1, int(horizon_bars))
+    # Concurrency count c[t]: number of active intervals [i, i+h) covering bar t
+    starts = np.ones(n_samples, dtype=np.float64)
+    diff = np.zeros(n_samples + h + 1, dtype=np.float64)
+    diff[:n_samples] += starts
+    diff[h : h + n_samples] -= starts
+    conc = np.maximum(np.cumsum(diff)[:n_samples], 1.0)
+    inv_c = 1.0 / conc
+    # Rolling mean of inv_c over [i, i+h)
+    cs = np.concatenate(([0.0], np.cumsum(inv_c)))
+    ends = np.minimum(np.arange(n_samples) + h, n_samples)
+    lens = np.maximum(ends - np.arange(n_samples), 1)
+    uniq = (cs[ends] - cs[:n_samples]) / lens
+    if half_life_frac is not None:
+        w = uniq * compute_time_decay_weights(n_samples, half_life_frac=half_life_frac, min_weight=min_weight)
+    else:
+        w = uniq
     return w / max(float(np.mean(w)), 1e-12)
 
 
