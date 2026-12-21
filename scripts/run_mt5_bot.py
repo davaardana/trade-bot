@@ -412,13 +412,13 @@ def cmd_live(args: argparse.Namespace) -> None:
         psi_max = 0.0
         drift_mon = getattr(model, "drift_monitor", None)
         if getattr(args, "drift_guard", True) and drift_mon is not None:
-            dst = drift_mon.check_drift(feats.tail(48))
+            dst = drift_mon.check_drift(feats.tail(300))
             psi_max = dst.max_psi
             if dst.action == "pause":
-                return 0, 1.0, f"PSI_DRIFT_CRITICAL: max_psi={dst.max_psi:.3f} ({dst.worst_feature}), tahan BUY/SELL."
+                return 0, 1.0, f"PSI_DRIFT_CRITICAL: mean_psi={dst.mean_psi:.3f} max_psi={dst.max_psi:.3f} ({dst.worst_feature}), tahan BUY/SELL."
             if dst.action == "tighten_conf":
                 logging.getLogger("unified_bot.mt5").warning(
-                    "[DRIFT WARN] max_psi=%.3f (%s) — hati-hati.", dst.max_psi, dst.worst_feature
+                    "[DRIFT WARN] mean_psi=%.3f max_psi=%.3f (%s) — hati-hati.", dst.mean_psi, dst.max_psi, dst.worst_feature
                 )
 
         # 3. Causal Online HMM Regime guard

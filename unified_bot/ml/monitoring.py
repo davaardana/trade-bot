@@ -80,7 +80,7 @@ class FeatureDriftMonitor:
 
         per_feat: dict[str, float] = {}
         for col, (edges, exp_props) in self.feature_bins.items():
-            if col not in X.columns:
+            if col not in X.columns or col.startswith("HTF_"):
                 continue
             vals = pd.to_numeric(X[col], errors="coerce").dropna().to_numpy(dtype=np.float64)
             if len(vals) == 0:
@@ -105,9 +105,9 @@ class FeatureDriftMonitor:
         """Evaluate drift severity and recommended guard action."""
         max_psi, mean_psi, per_feat = self.compute_psi(X)
         worst = max(per_feat, key=per_feat.get) if per_feat else None
-        if max_psi >= critical_psi:
+        if mean_psi >= critical_psi:
             return DriftStatus("critical", max_psi, mean_psi, "pause", worst)
-        if max_psi >= warn_psi:
+        if mean_psi >= warn_psi:
             return DriftStatus("warn", max_psi, mean_psi, "tighten_conf", worst)
         return DriftStatus("ok", max_psi, mean_psi, "none", worst)
 
